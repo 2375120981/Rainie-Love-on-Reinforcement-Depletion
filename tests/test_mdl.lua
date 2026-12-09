@@ -63,7 +63,7 @@ assert(select(2, observe(state, sample(1, 4, 1))) == 'REINFORCEMENTS_AVAILABLE')
 print('PASS: trigger confirmation, recovery, team revival, squad wipe, end lock, stale event rejection, next mission')
 
 local roster = {{slot = 0, alive = true}, {slot = 1, alive = false}}
-local reinforcement = {type = 127, unlimited = false, uses = 0}
+local reinforcement = {type = 136, name = 'ReinforcementBeacon', unlimited = false, uses = 0}
 local strata = {{slot = 0, stratagems = {reinforcement}}}
 local hub = {
     ready = function() return true end,
@@ -73,6 +73,24 @@ local hub = {
 }
 local boundary, snapshot, reason = Data.sample(hub)
 assert(reason == 'READY' and snapshot.reinforcements == 0 and snapshot.alive_players == 1)
+reinforcement.type = 127
+assert(select(3, Data.sample(hub)) == 'READY', 'the same internal name works on the older type')
+reinforcement.type, reinforcement.name = 136, nil
+assert(select(3, Data.sample(hub)) == 'WAIT_REINFORCEMENT_ENTRY', 'unnamed entry needs a catalog match')
+local catalog
+hub.stratagem_catalog = function(name)
+    assert(name == 'ReinforcementBeacon')
+    return catalog
+end
+assert(select(3, Data.sample(hub)) == 'WAIT_REINFORCEMENT_ENTRY', 'catalog may be unavailable on its first call')
+catalog = {type = 136, name = 'ReinforcementBeacon'}
+assert(select(3, Data.sample(hub)) == 'READY', 'a missing name can use the catalog type')
+reinforcement.name = 'Tutorial_ReinforcementBeacon'
+assert(select(3, Data.sample(hub)) == 'WAIT_REINFORCEMENT_ENTRY', 'tutorial reinforcement is distinct')
+reinforcement.type, reinforcement.name = 127, 'Drone_Laser_Rifle'
+assert(select(3, Data.sample(hub)) == 'WAIT_REINFORCEMENT_ENTRY', 'the old number must not match another stratagem')
+reinforcement.type, reinforcement.name = 136, 'ReinforcementBeacon'
+
 reinforcement.unlimited, reinforcement.uses = true, nil
 boundary, snapshot, reason = Data.sample(hub)
 assert(reason == 'REINFORCEMENT_COUNT_UNAVAILABLE' and snapshot.reinforcements == nil,
@@ -127,7 +145,7 @@ roster[2].alive = nil
 boundary, snapshot, reason = Data.sample(hub)
 assert(snapshot == nil and reason == 'INCOMPLETE_PLAYERS')
 roster[2].alive = false
-strata[2] = {slot = 1, stratagems = {{type = 127, unlimited = false, uses = 2}}}
+strata[2] = {slot = 1, stratagems = {{type = 136, name = 'ReinforcementBeacon', unlimited = false, uses = 2}}}
 boundary, snapshot, reason = Data.sample(hub)
 assert(reason == 'REINFORCEMENT_COUNT_CONFLICT' and snapshot.reinforcements == nil)
 strata[2] = nil

@@ -12,6 +12,7 @@ local content = '__AUDIO_CONTENT__'
 local state, audio, context
 local clock, next_sample = 0, 0
 local last_hub, last_audio_status
+local last_trace, trace_due
 local wanted, preview, preview_reported = false, false, false
 local volume, fade_out = 50, 1
 local active, automatic = false, true
@@ -132,6 +133,54 @@ local function close()
     last_hub, state = nil, Policy.new()
     option_api, registered = nil, {}
 end
+local function report_trigger(trace, snapshot, data_reason, policy_reason)
+    local mission = trace.mission
+    if mission and not mission.in_mission then
+        last_trace, trace_due = nil, nil
+        return
+    end
+    local players, entries, cooldowns = {}, {}, {}
+    if type(trace.players) == 'table' then
+        for _, player in ipairs(trace.players) do
+            if type(player) == 'table' then
+                players[#players + 1] = tostring(player.slot) .. ':alive=' .. tostring(player.alive)
+                    .. ':life=' .. tostring(player.life)
+            end
+        end
+    else
+        players[1] = type(trace.players)
+    end
+    if type(trace.stratagems) == 'table' then
+        for _, player in ipairs(trace.stratagems) do
+            if type(player) == 'table' and type(player.stratagems) == 'table' then
+                for _, item in ipairs(player.stratagems) do
+                    if Data.is_reinforcement(item, trace.catalog_type) then
+                        local slot = tostring(player.slot)
+                        entries[#entries + 1] = slot .. ':type=' .. tostring(item.type)
+                            .. ':name=' .. tostring(item.name) .. ':unlimited=' .. tostring(item.unlimited)
+                            .. ':uses=' .. tostring(item.uses) .. ':uses_type=' .. type(item.uses)
+                            .. ':ready=' .. tostring(item.ready)
+                        cooldowns[#cooldowns + 1] = slot .. ':left=' .. tostring(item.cooldown_left)
+                            .. ':base=' .. tostring(item.cooldown_base) .. ':last=' .. tostring(item.last_cooldown)
+                    end
+                end
+            end
+        end
+    else
+        entries[1] = type(trace.stratagems)
+    end
+    local message = 'DATA=' .. data_reason .. ' POLICY=' .. policy_reason
+        .. ' epoch=' .. tostring(mission and mission.epoch) .. ' auto=' .. tostring(automatic)
+        .. ' alive=' .. tostring(snapshot and snapshot.alive_players) .. '/' .. tostring(snapshot and snapshot.seats)
+        .. ' catalog_type=' .. tostring(trace.catalog_type)
+        .. ' source=' .. tostring(snapshot and snapshot.reinforcement_source)
+        .. ' long_cooldown=' .. tostring(snapshot and snapshot.reinforcement_long_cooldown)
+        .. ' players=[' .. table.concat(players, ',') .. '] reinforcement=[' .. table.concat(entries, ',') .. ']'
+    if last_trace ~= message or not trace_due or clock >= trace_due then
+        last_trace, trace_due = message, clock + 5
+        report('TRIGGER_DIAG ' .. message .. ' cooldown=[' .. table.concat(cooldowns, ',') .. ']')
+    end
+end
 local function sample()
     local hub = rawget(_G, 'HD2Data')
     if hub ~= last_hub then
@@ -160,7 +209,8 @@ local function sample()
         if ok and type(subscription) == 'table' then subscriptions.ended = subscription
         else report('MISSION_EVENT_UNAVAILABLE polling_fallback=true') end
     end
-    local mission, snapshot, reason = Data.sample(hub)
+    local trace = {}
+    local mission, snapshot, data_reason = Data.sample(hub, trace)
     local policy_reason
     local was_active = state.active
     local previous = wanted
@@ -168,6 +218,7 @@ local function sample()
     condition, policy_reason = Policy.observe(state, mission, snapshot, 0.25)
     wanted = automatic and condition
     if not automatic then policy_reason = 'AUTOMATIC_DISABLED' end
+    report_trigger(trace, snapshot, data_reason, policy_reason)
     if wanted ~= previous then
         report((wanted and 'AUTO_START' or 'AUTO_STOP') .. ' reason=' .. tostring(policy_reason))
     end
@@ -176,21 +227,21 @@ local function sample()
 end
 definition = {
     name = '增援耗尽自动播放雨爱',
-    version = '0.3.2',
+    version = '0.3.5',
     author = '2375120981',
     description = '增援耗尽且仅剩一人存活时播放雨爱，每次触发从头开始。',
     options = {},
     on_enable = function(ctx)
         close()
         context, clock, next_sample = ctx, 0, 0
-        last_audio_status = nil
+        last_audio_status, last_trace, trace_due = nil, nil, nil
         connect_options(ctx)
         settings(ctx)
         set_preview(false)
         audio = Audio.new(format, content, report)
         active = true
         if ctx and type(ctx.on_cleanup) == 'function' then ctx.on_cleanup(close) end
-        report('ENABLE v0.3.2 no_ffi=true no_global_hooks=true')
+        report('ENABLE v0.3.5 no_ffi=true no_global_hooks=true')
     end,
     on_setting = function(ctx, key, value)
         if ctx and ctx.settings then ctx.settings[key] = value end

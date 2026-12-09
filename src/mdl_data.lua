@@ -1,4 +1,13 @@
 local Data = {}
+local reinforcement_name = 'ReinforcementBeacon'
+
+function Data.is_reinforcement(stratagem, catalog_type)
+    if type(stratagem) ~= 'table' then return false end
+    if type(stratagem.name) == 'string' and stratagem.name ~= '' then
+        return stratagem.name == reinforcement_name
+    end
+    return catalog_type ~= nil and stratagem.type == catalog_type
+end
 
 local function call(function_value, ...)
     if type(function_value) ~= 'function' then return nil end
@@ -6,7 +15,7 @@ local function call(function_value, ...)
     if ok then return value end
 end
 
-function Data.sample(hub)
+function Data.sample(hub, trace)
     if type(hub) ~= 'table' or call(hub.ready) ~= true then
         return nil, nil, 'HUB_NOT_READY'
     end
@@ -14,9 +23,11 @@ function Data.sample(hub)
     if type(mission) ~= 'table' or type(mission.in_mission) ~= 'boolean' then
         return nil, nil, 'WAIT_MISSION'
     end
+    if trace then trace.mission = mission end
     if not mission.in_mission then return mission, nil, 'OUTSIDE_MISSION' end
     local players = call(hub.players)
     local stratagems = call(hub.stratagems)
+    if trace then trace.players, trace.stratagems = players, stratagems end
     if type(players) ~= 'table' or #players < 1 or #players > 4 then
         return mission, nil, 'WAIT_PLAYERS'
     end
@@ -32,6 +43,10 @@ function Data.sample(hub)
     end
     local sample = {seats = #players, alive_players = alive}
     if type(stratagems) ~= 'table' then return mission, sample, 'WAIT_STRATAGEMS' end
+    local catalog = call(hub.stratagem_catalog, reinforcement_name)
+    local catalog_type = type(catalog) == 'table' and catalog.type or nil
+    if type(catalog_type) ~= 'number' then catalog_type = nil end
+    if trace then trace.catalog_type = catalog_type end
     local uses
     local cooldown, ready, normal_cooldown
     local source
@@ -39,7 +54,7 @@ function Data.sample(hub)
     for _, player in ipairs(stratagems) do
         if type(player) == 'table' and slots[player.slot] and type(player.stratagems) == 'table' then
             for _, stratagem in ipairs(player.stratagems) do
-                if type(stratagem) == 'table' and stratagem.type == 127 then
+                if Data.is_reinforcement(stratagem, catalog_type) then
                     observed = true
                     if stratagem.unlimited == false and type(stratagem.uses) == 'number' and
                        stratagem.uses >= 0 and stratagem.uses < math.huge and stratagem.uses == math.floor(stratagem.uses) then

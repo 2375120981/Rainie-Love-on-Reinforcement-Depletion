@@ -41,7 +41,7 @@ def main():
     assert context.settings.preview, 'preview must remain enabled without an arbitrary wait timeout'
     definition.on_disable()
     runtime.execute('''
-        TEST_PLAYS, TEST_STOPS, TEST_FREE = 0, 0, 1
+        TEST_PLAYS, TEST_STOPS, TEST_FREE, TEST_RESUMES = 0, 0, 1, 0
         AUTO_READY, AUTO_COOLDOWN = true, 0
         MDL3 = {audio = {api = 2,
             define_format = function() return true end,
@@ -50,7 +50,7 @@ def main():
             ready = function() return true end,
             status = function() return {pool = 1, free = {music = TEST_FREE}, pending = {music = 0}} end,
             play = function() TEST_PLAYS = TEST_PLAYS + 1; TEST_FREE = 0; return TEST_PLAYS end,
-            resume = function() TEST_FREE = 0; return true end,
+            resume = function() TEST_RESUMES = TEST_RESUMES + 1; TEST_FREE = 0; return true end,
             halt = function() TEST_STOPS = TEST_STOPS + 1; TEST_FREE = 1; return true end,
             pause = function() TEST_STOPS = TEST_STOPS + 1; TEST_FREE = 1; return true end,
             set = function() return true end,
@@ -66,8 +66,8 @@ def main():
                 TEST_MISSION_END = callback
                 return {unsubscribe = function() TEST_UNSUBSCRIBED = (TEST_UNSUBSCRIBED or 0) + 1 end}
             end,
-            players = function() return {{slot = 0, alive = true}} end,
-            stratagems = function() return {{slot = 0, stratagems = {{type = 127, unlimited = true,
+            players = function() return {{slot = 0, alive = AUTO_ALIVE ~= false}} end,
+            stratagems = function() return {{slot = 0, stratagems = {{type = 136, name = 'ReinforcementBeacon', unlimited = true,
                 ready = AUTO_READY, cooldown_left = AUTO_COOLDOWN, cooldown_base = 6, last_cooldown = 5.7}}}} end
         }
     ''')
@@ -75,15 +75,21 @@ def main():
     for _ in range(50):
         definition.on_update(context, 0.25)
     assert runtime.globals().TEST_PLAYS == 1, 'prepared voice stays paused until trigger'
+    runtime.globals().AUTO_ALIVE = False
     runtime.globals().AUTO_READY = False
-    runtime.globals().AUTO_COOLDOWN = 30
+    runtime.globals().AUTO_COOLDOWN = 119.711213
     for _ in range(8):
         definition.on_update(context, 0.25)
-    assert runtime.globals().TEST_PLAYS == 1, 'Hub readiness transition must drive the actual audio entry'
+    assert runtime.globals().TEST_RESUMES == 0, 'long cooldown with nobody alive must stay silent'
+    runtime.globals().AUTO_ALIVE = True
+    runtime.globals().AUTO_COOLDOWN = 114.932651
+    for _ in range(8):
+        definition.on_update(context, 0.25)
+    assert runtime.globals().TEST_RESUMES == 1, 'recorded solo revival on long cooldown must play'
     runtime.globals().AUTO_COOLDOWN = 2
     for _ in range(8):
         definition.on_update(context, 0.25)
-    assert runtime.globals().TEST_FREE == 0
+    assert runtime.globals().TEST_FREE == 0, 'confirmed depletion remains latched near the end of the timer'
     runtime.globals().AUTO_READY = True
     runtime.globals().AUTO_COOLDOWN = 0
     for _ in range(4):
@@ -233,7 +239,7 @@ def main():
     print('PASS: Lua 5.1 entry, delayed-ready preview, ship preview, unlimited looping preview and manual stop, reload cleanup')
     print('PASS: four unified public options, fallback/retry, migration, saved values and live preview/automatic polling')
     print('PASS: full entry automatic switch, mission end event, stale snapshot lock, new task reset, subscription cleanup')
-    print('PASS: complete entry uses Hub availability, variable cooldown, playback and recovery stop')
+    print('PASS: complete entry replays captured 136 cooldown and solo revival, then verifies recovery stop')
 
 
 if __name__ == '__main__':

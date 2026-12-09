@@ -70,13 +70,13 @@ def main():
     entry = args.output_dir / 'mod.lua'
     entry.write_text(source, encoding='utf-8', newline='\n')
     report = {
-        'version': '0.3.2', 'kind': 'MDL source staging',
+        'version': '0.3.5', 'kind': 'MDL source staging',
         'original_audio_sha256': audio_hash, 'audio_bytes': len(content),
         'encoding': ('MS-ADPCM, mono, 20000 Hz, 512 samples/block' if args.codec == 'adpcm' else 'PCM16, mono, 20000 Hz'),
         'original_samples': original_samples,
         'entry_sha256': hashlib.sha256(entry.read_bytes()).hexdigest(),
         'game_verified': False, 'automatic_trigger_verified': False,
-        'limitations': ['Hub status inference instead of numeric reinforcement count; auto trigger not yet game verified',
+        'limitations': ['Unlimited-type reinforcement depletion is inferred from Hub global cooldown; in-game verification pending',
                         'No extraction boarding detector', 'API 2 audio requires dev.40+',
                         'Mono conversion for native audio limits']
     }
